@@ -85,6 +85,6 @@ test('saveBriefCopy keeps html, text and a section record; a same-day rerun does
   assert.notEqual(first, second);
   assert.equal(fs.readFileSync(first, 'utf8'), '<p>H</p>');
   const meta = JSON.parse(fs.readFileSync(first.replace('.html', '.json'), 'utf8'));
-  assert.deepEqual(meta.sections, { moonshot: true, ideas: 2, wildcardRan: true });
+  assert.deepEqual(meta.sections, { events: 0, moonshot: true, ideas: 2, wildcardRan: true });
   assert.equal(fs.readFileSync(first.replace('.html', '.txt'), 'utf8'), 'T');
 });

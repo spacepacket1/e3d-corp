@@ -123,15 +123,17 @@ export function renderText(c, dateLabel) {
   out.push('PILOT NUMBERS', ...numbersLines(c).map((l) => `- ${l}`), '');
   if (c.brief) {
     out.push('MARKET AND COMPETITOR NEWS', clip(c.brief.summary, 900));
-    for (const comp of (c.brief.competitors ?? []).slice(0, 4)) out.push(`- ${comp.name}: ${clip(comp.what, 220)}${comp.url ? ` ${comp.url}` : ''}`);
+    const commercial = (c.brief.competitors ?? []).slice(0, 5), oss = (c.brief.openSource ?? []).slice(0, 3);
+    if (commercial.length) { out.push('Commercial products:'); for (const comp of commercial) out.push(`- ${comp.name}: ${clip(comp.what, 220)}${comp.url ? ` ${comp.url}` : ''}`); }
+    if (oss.length) { out.push('Open-source projects (people install and run these themselves; not our buyers):'); for (const comp of oss) out.push(`- ${comp.name}: ${clip(comp.what, 160)}${comp.url ? ` ${comp.url}` : ''}`); }
     if ((c.brief.implications ?? []).length) { out.push('What it means for Pilot:'); for (const i of [].concat(c.brief.implications).slice(0, 3)) out.push(`- ${clip(typeof i === 'string' ? i : JSON.stringify(i), 260)}`); }
     out.push('');
   }
   const L = c.listening ?? {};
   if (Object.keys(L).length) {
-    out.push('WHO ELSE IS BUILDING THIS, AND WHAT PEOPLE ARE SAYING');
+    out.push('WHAT PEOPLE ARE SAYING, AND NEW OPEN-SOURCE PROJECTS (self-install; not our buyers)');
     for (const it of L.hackernews ?? []) out.push(`- Hacker News: ${it.title} (${it.score} pts, ${it.comments} comments) ${it.url}`);
-    for (const it of L.github ?? []) out.push(`- GitHub: ${it.title}, ${it.score} stars${it.description ? ` - ${it.description}` : ''} ${it.url}`);
+    for (const it of L.github ?? []) out.push(`- Open source (GitHub): ${it.title}, ${it.score} stars${it.description ? ` - ${it.description}` : ''} ${it.url}`);
     for (const it of L.youtube ?? []) out.push(`- YouTube: ${it.title} (${it.channel}) ${it.url}`);
     out.push('');
   }
@@ -189,18 +191,21 @@ export function renderHtml(c, dateLabel) {
   parts.push(`<h2 style="${H2}">Pilot numbers</h2>`, ul(numbersLines(c).map(esc)));
   if (c.brief) {
     parts.push(`<h2 style="${H2}">Market and competitor news</h2>`, `<p style="${P}">${esc(clip(c.brief.summary, 900))}</p>`);
-    const comps = (c.brief.competitors ?? []).slice(0, 4).map((x) => `<b>${esc(x.name)}</b>: ${esc(clip(x.what, 220))}${x.url ? ` <a href="${esc(x.url)}" style="color:#2952cc;">source</a>` : ''}`);
-    if (comps.length) parts.push(ul(comps));
+    const row = (x, n) => `<b>${esc(x.name)}</b>: ${esc(clip(x.what, n))}${x.url ? ` <a href="${esc(x.url)}" style="color:#2952cc;">source</a>` : ''}`;
+    const comps = (c.brief.competitors ?? []).slice(0, 5).map((x) => row(x, 220));
+    if (comps.length) parts.push(`<p style="${P}"><b>Commercial products</b></p>`, ul(comps));
+    const oss = (c.brief.openSource ?? []).slice(0, 3).map((x) => row(x, 160));
+    if (oss.length) parts.push(`<p style="${P}"><b>Open-source projects</b> <span style="color:#666;font-size:13px;">(people install and run these themselves; not our buyers)</span></p>`, ul(oss));
     const imps = [].concat(c.brief.implications ?? []).slice(0, 3).map((i) => esc(clip(typeof i === 'string' ? i : JSON.stringify(i), 260)));
     if (imps.length) parts.push(`<p style="${P}"><b>What it means for Pilot</b></p>`, ul(imps));
   }
   const L = c.listening ?? {};
   const rows = [
     ...(L.hackernews ?? []).map((it) => `<b>Hacker News</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a> (${it.score} pts, ${it.comments} comments)`),
-    ...(L.github ?? []).map((it) => `<b>GitHub</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a>, ${it.score} stars${it.description ? ` &mdash; ${esc(it.description)}` : ''}`),
+    ...(L.github ?? []).map((it) => `<b>Open source (GitHub)</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a>, ${it.score} stars${it.description ? ` &mdash; ${esc(it.description)}` : ''}`),
     ...(L.youtube ?? []).map((it) => `<b>YouTube</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a> (${esc(it.channel)})`)
   ];
-  if (rows.length) parts.push(`<h2 style="${H2}">Who else is building this, and what people are saying</h2>`, ul(rows));
+  if (rows.length) parts.push(`<h2 style="${H2}">What people are saying, and new open-source projects</h2>`, ul(rows));
   if (c.leadTotal) {
     parts.push(`<h2 style="${H2}">Posts worth a reply (${Math.min(c.leadTotal, MAX_LEADS)} of ${c.leadTotal})</h2>`);
     for (const l of c.leads.slice(0, MAX_LEADS)) {
