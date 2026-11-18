@@ -17,6 +17,7 @@ import { suggestProduct, DEFAULT_PRODUCTS } from '../../lib/pilot/products.js';
 import { summarizeBookings, bookingLine, externalCount } from '../../lib/pilot/bookings.js';
 import { collectCandidates, recentCandidates, REACH_LABEL } from '../../lib/research/pilotCandidates.js';
 import { collectEvents, eventTime } from '../../lib/research/pilotEvents.js';
+import { replyIntentUrl } from '../../lib/pilot/replyLink.js';
 import { buildWildcardEvidence, runWildcardSection } from '../../lib/pilot/wildcard.js';
 
 const RECIPIENT_ENV_VAR = 'FUTCO_PILOT_BRIEF_TO_EMAIL';
@@ -52,7 +53,7 @@ export function collectBrief({ dataDir, now = new Date(), config = null }) {
     const p = e.payload ?? {};
     if (!p.tweetUrl || seen.has(p.tweetId)) continue;
     seen.add(p.tweetId);
-    leads.push({ url: p.tweetUrl, post: p.postText, topic: p.matchedTopic, why: p.finding?.text, reply: p.draftReply });
+    leads.push({ url: p.tweetUrl, replyLink: replyIntentUrl({ tweetId: p.tweetId, tweetUrl: p.tweetUrl, text: p.draftReply }), post: p.postText, topic: p.matchedTopic, why: p.finding?.text, reply: p.draftReply });
   }
 
   const pb = config?.pilotBrief ?? {};
@@ -139,7 +140,7 @@ export function renderText(c, dateLabel) {
   }
   if (c.leadTotal) {
     out.push(`POSTS WORTH A REPLY (${Math.min(c.leadTotal, MAX_LEADS)} of ${c.leadTotal})`);
-    c.leads.slice(0, MAX_LEADS).forEach((l, i) => out.push(`${i + 1}. ${l.url}`, `   Post: ${clip(l.post, 240)}`, `   Why it fits: ${clip(l.topic, 120)}`, `   Draft reply: ${clip(l.reply, 400)}`, ''));
+    c.leads.slice(0, MAX_LEADS).forEach((l, i) => out.push(`${i + 1}. ${l.url}`, `   Post: ${clip(l.post, 240)}`, `   Why it fits: ${clip(l.topic, 120)}`, `   Draft reply: ${clip(l.reply, 400)}`, ...(l.replyLink ? [`   Reply in one click (opens X with the draft filled in; you press Post): ${l.replyLink}`] : []), ''));
   }
   if (c.candidates?.length) {
     out.push('PEOPLE TO INVITE TO TRY ONE OF OUR TOOLS (not sales leads: ask them to try it and, if they like it, post about it)');
@@ -212,7 +213,8 @@ export function renderHtml(c, dateLabel) {
       parts.push(`<div style="border:1px solid #e0e0e4;border-radius:6px;padding:10px 12px;margin:0 0 10px;">` +
         `<p style="${P}"><a href="${esc(l.url)}" style="color:#2952cc;">${esc(clip(l.post, 240))}</a></p>` +
         `<p style="${P}color:#666;font-size:13px;">Why it fits: ${esc(clip(l.topic, 120))}</p>` +
-        `<p style="${P}background:#f4f4f6;padding:8px;border-radius:4px;"><b>Draft reply:</b> ${esc(clip(l.reply, 400))}</p></div>`);
+        `<p style="${P}background:#f4f4f6;padding:8px;border-radius:4px;"><b>Draft reply:</b> ${esc(clip(l.reply, 400))}</p>` +
+        (l.replyLink ? `<p style="${P}"><a href="${esc(l.replyLink)}" style="color:#2952cc;font-weight:600;">Reply in one click</a> <span style="color:#666;font-size:13px;">opens X with the draft filled in; you press Post</span></p>` : '') + `</div>`);
     }
   }
   if (c.candidates?.length) {

@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { loadInstance } from '../../lib/config.js';
 import { queryEvents, appendEvent } from '../../lib/events/store.js';
 import { sendEmailViaSes } from '../../lib/outreach/sesTransport.js';
+import { replyIntentUrl } from '../../lib/pilot/replyLink.js';
 
 const FALLBACK_RECIPIENT_ENV_VAR = 'FUTCO_DIGEST_TO_EMAIL';
 
@@ -29,6 +30,8 @@ function lastDigestSentAt(dataDir) {
   return sent[sent.length - 1].occurredAt;
 }
 
+const linkFor = (p) => replyIntentUrl({ tweetId: p.tweetId, tweetUrl: p.tweetUrl, text: p.draftReply });
+
 function buildTextBody(drafts) {
   const lines = [`FutCo X engagement — ${drafts.length} draft(s) awaiting review`, ''];
   drafts.forEach((draft, index) => {
@@ -40,6 +43,7 @@ function buildTextBody(drafts) {
       ...(finding?.url ? [`   Finding link: ${finding.url}`] : []),
       `   Original: "${postText}"`,
       `   DRAFT: ${draftReply}`,
+      ...(linkFor(draft.payload) ? [`   One-click reply (you press Post): ${linkFor(draft.payload)}`] : []),
       ''
     );
   });
@@ -55,7 +59,8 @@ function buildHtmlBody(drafts) {
       <p style="margin:0 0 6px;color:#666;font-size:13px;">Topic: ${escapeHtml(draft.payload.matchedTopic ?? 'unknown')}</p>
       <p style="margin:0 0 6px;color:#666;font-size:13px;">Finding (${escapeHtml(draft.payload.finding?.source ?? 'e3d.ai')}): ${escapeHtml(draft.payload.finding?.text ?? 'n/a')}${draft.payload.finding?.url ? ` &mdash; <a href="${escapeHtml(draft.payload.finding.url)}" style="color:#2952cc;">${escapeHtml(draft.payload.finding.url)}</a>` : ''}</p>
       <p style="margin:0 0 10px;color:#444;font-size:13px;">Original: &ldquo;${escapeHtml(draft.payload.postText)}&rdquo;</p>
-      <p style="margin:0;padding:10px 12px;background:#f4f4f6;border-radius:6px;font-weight:600;">${escapeHtml(draft.payload.draftReply)}</p>
+      <p style="margin:0;padding:10px 12px;background:#f4f4f6;border-radius:6px;font-weight:600;">${escapeHtml(draft.payload.draftReply)}</p>${linkFor(draft.payload) ? `
+      <p style="margin:10px 0 0;"><a href="${escapeHtml(linkFor(draft.payload))}" style="color:#2952cc;font-weight:600;">Reply in one click</a> <span style="color:#666;font-size:13px;">opens X with the draft filled in; you press Post</span></p>` : ''}
     </div>`
     )
     .join('');
