@@ -375,3 +375,26 @@ test('evidence: refuses off-domain, non-https, credentialed and unknown-contact 
   assert.doesNotThrow(() => go('https://docs.acme.example/about'));
   assert.throws(() => attachResearchEvidence(dataDir, cfg, 'camp-a', 'ct_000000000000000000000000', { sourceUrl: 'https://acme.example/' }), /No contact payload/);
 });
+
+test('discovery: --refresh needs a new attempt, re-fetches a known domain, and picks up a changed outreach attestation', async () => {
+  const dataDir = tmpDir();
+  const p1 = policyWithHunter(hunterEntry({ outreachPermitted: false }));
+  const cfg1 = config([p1]);
+  activate(dataDir, p1);
+  const args = { dataDir, campaignId: 'camp-a', jurisdiction: 'US', now: NOW };
+  const h1 = hunter(fakeFetch(discoveryHandler()), { outreachPermitted: false });
+  const first = await discoverContacts({ ...args, instanceConfig: cfg1, finder: h1, verifier: h1, domains: ['acme.example'] });
+  assert.ok(first.results[0].blockers.includes('use-not-permitted'));
+
+  // The operator flips the attestation and re-approves (new policy digest, new activation event).
+  const p2 = policyWithHunter(hunterEntry({ outreachPermitted: true }));
+  const cfg2 = config([p2]);
+  activate(dataDir, p2);
+  const h2 = hunter(fakeFetch(discoveryHandler()), { outreachPermitted: true });
+  await assert.rejects(() => discoverContacts({ ...args, instanceConfig: cfg2, finder: h2, verifier: h2, domains: ['acme.example'], refresh: true }), /attempt >= 2/);
+  const plain = await discoverContacts({ ...args, instanceConfig: cfg2, finder: h2, verifier: h2, domains: ['acme.example'], attempt: 2 });
+  assert.equal(plain.results[0].status, 'already-known', 'without --refresh a known domain is still skipped');
+  const r = await discoverContacts({ ...args, instanceConfig: cfg2, finder: h2, verifier: h2, domains: ['acme.example'], attempt: 2, refresh: true });
+  assert.equal(r.results[0].eligible, true, JSON.stringify(r.results));
+  assert.equal(getQueue(dataDir, 'camp-a').length, 1);
+});
