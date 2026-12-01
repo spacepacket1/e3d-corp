@@ -45,6 +45,7 @@ test('model callers: keys travel in headers only; OpenAI model is explicit; both
   assert.equal(net.seen[0].headers['x-api-key'], AKEY);
   assert.equal(net.seen[1].headers.authorization, `Bearer ${OKEY}`);
   assert.equal(net.seen[1].body.model, 'test-openai-model');
+  assert.equal('temperature' in net.seen[1].body, false, 'newer OpenAI models reject an explicit temperature, so none is sent');
   for (const r of net.seen) { assert.ok(!r.url.includes('KEY')); assert.ok(!JSON.stringify(r.body).includes('KEY')); }
 });
 
@@ -122,3 +123,36 @@ test('growth draft: the drafter and reviewer must differ; a failing provider cre
   assert.equal(unknown.length, 1, 'an ambiguous 503 keeps the worst case reserved');
 });
 
+
+test('growth draft: a "revise" verdict shows the operator the draft and findings (sanitized) but stores none of it in the chain', async () => {
+  const s = pursuedProspect({ policyOverrides: { allowedProviders: models } });
+  const review = JSON.stringify({ verdict: 'revise', findings: [{ severity: 'warn', text: 'Too salesy; see https://evil.example/x or mail boss@evil.example ‮ now' }], suggestedEdits: ['Lead with their own work'] });
+  const net = network({ 'api.anthropic.com': () => anthropicText(goodDraft(s.evidenceId)), 'api.openai.com': () => openaiText(review) });
+  const { deps, text } = draftDeps(s, net);
+  const code = await growthCommand('draft', [s.contactRef, '--campaign', 'camp-a', '--drafter', 'anthropic', '--reviewer', 'openai', '--instance', 'x'], deps);
+  assert.equal(code, 2);
+  assert.match(text(), /Reviewer: revise/);
+  assert.match(text(), /Too salesy/);
+  assert.match(text(), /suggested edit: Lead with their own work/);
+  assert.ok(!text().includes('evil.example') && !text().includes('‮'), 'untrusted links, addresses and bidi characters are defanged');
+  const chain = fs.readFileSync(path.join(s.dataDir, 'events.jsonl'), 'utf8');
+  assert.ok(!chain.includes('Too salesy') && !chain.includes('second pair of eyes'), 'findings and draft text stay out of the chain');
+});
+
+test('review prompt carries the sender\'s own statements; a model-added signature is dropped so the footer appears once', async () => {
+  const s = pursuedProspect({ policyOverrides: { allowedProviders: models } });
+  const signed = JSON.stringify({ ...JSON.parse(goodDraft(s.evidenceId)), body: `${JSON.parse(goodDraft(s.evidenceId)).body}\n\nBest,\nExample Sender, Example Co` });
+  const net = network({ 'api.anthropic.com': () => anthropicText(signed), 'api.openai.com': () => openaiText(passReview) });
+  const { deps, text } = draftDeps(s, net);
+  const code = await growthCommand('draft', [s.contactRef, '--campaign', 'camp-a', '--drafter', 'anthropic', '--reviewer', 'openai', '--instance', 'x'], deps);
+  assert.equal(code, 0, text());
+  const reviewReq = JSON.parse(net.seen[1].body.messages[1].content);
+  assert.ok(reviewReq.senderStatements.some((t) => t.includes('independent AI review of agent-written code')), 'the sender\'s product statement is supplied to the reviewer');
+  assert.ok(reviewReq.senderStatements.some((t) => t.includes('1 Example Street')), 'and the postal address');
+  const id = /Draft proposal (\S+) created/.exec(text())[1];
+  const preview = [];
+  await growthCommand('preview', [id, '--instance', 'x'], { ...deps, out: { write: (t) => preview.push(t) } });
+  const shown = preview.join('');
+  assert.equal(shown.split('Example Sender, Example Co').length - 1, 1, 'sender name appears exactly once (the footer)');
+  assert.ok(!/Best,/.test(shown));
+});
