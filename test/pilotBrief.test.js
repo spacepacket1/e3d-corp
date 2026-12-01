@@ -66,3 +66,24 @@ test('events: bayAreaOnly feeds drop events outside the Bay Area and link-only l
   assert.deepEqual((await run({ url: 'https://x.test/a.ics', bayAreaOnly: true })).events.map((e) => e.title), ['AI night SF', '[SV] AI Dev Night']);
   assert.equal((await run('https://x.test/a.ics')).events.length, 4);
 });
+
+import { replyIntentUrl } from '../lib/pilot/replyLink.js';
+import { appendEvent } from '../lib/events/store.js';
+
+test('one-click reply link opens X on the original post with the draft filled in, and never without both', () => {
+  const url = replyIntentUrl({ tweetId: '123', text: 'Models disagreed & that matters: 100%' });
+  assert.equal(url, 'https://x.com/intent/post?in_reply_to=123&text=Models%20disagreed%20%26%20that%20matters%3A%20100%25');
+  assert.equal(replyIntentUrl({ tweetUrl: 'https://twitter.com/i/web/status/456', text: 'hi' }), 'https://x.com/intent/post?in_reply_to=456&text=hi');
+  assert.equal(replyIntentUrl({ tweetId: 'abc', text: 'hi' }), null);
+  assert.equal(replyIntentUrl({ tweetId: '1', text: '  ' }), null);
+});
+
+test('pilot brief shows the one-click link under each draft reply', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pilot-brief-'));
+  try {
+    appendEvent(dataDir, { type: 'x.draftQueued', source: 'test', subject: { type: 'tweet', id: '789' }, payload: { tweetId: '789', tweetUrl: 'https://twitter.com/i/web/status/789', postText: 'Which model should I trust?', matchedTopic: 'model choice', finding: { text: 'f' }, draftReply: 'Ask several and keep the disagreement.' }, correlationId: 'c' });
+    const c = collectBrief({ dataDir, now: new Date(Date.now() + 60_000) });
+    assert.match(renderText(c, 'x'), /Reply in one click[^\n]*in_reply_to=789&text=Ask%20several/);
+    assert.match(renderHtml(c, 'x'), /href="https:\/\/x\.com\/intent\/post\?in_reply_to=789&amp;text=Ask%20several[^"]*"[^>]*>Reply in one click/);
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
+});

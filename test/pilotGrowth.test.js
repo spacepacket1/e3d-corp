@@ -260,6 +260,16 @@ test('competitor brief: failed search is degraded with no LLM call; ok search ke
     assert.equal(ok.status, 'ok');
     assert.equal(ok.provenance.degraded, true, 'partial failure is flagged');
     assert.deepEqual(ok.brief.competitors.map((c) => c.url), ['https://a.example']);
+
+    // Open-source projects stay in their own list, and "crowded" talk is stripped from the summary and implications.
+    const llm2 = async () => ({ text: JSON.stringify({ summary: 'The space is crowded. Rival launched a debate mode.', competitors: [{ name: 'A', what: 'hosted', url: 'https://a.example' }], openSource: [{ name: 'Repo', what: 'self-install', url: 'https://github.example/repo' }], mentions: [], implications: ['The market is crowded, so differentiate.', 'Cite the saved transcript when replying to A users.'] }) });
+    const split = await draftCompetitorBrief({ instanceConfig: config, llmClient: llm2, searches: [
+      { status: 'ok', query: 'q', results: [{ title: 'A', url: 'https://a.example', content: 'c' }, { title: 'Repo', url: 'https://github.example/repo', content: 'c' }] }
+    ] });
+    assert.deepEqual(split.brief.competitors.map((c) => c.name), ['A']);
+    assert.deepEqual(split.brief.openSource.map((c) => c.name), ['Repo']);
+    assert.equal(split.brief.summary, 'Rival launched a debate mode.');
+    assert.deepEqual(split.brief.implications, ['Cite the saved transcript when replying to A users.']);
   } finally { delete process.env.X; delete process.env.Y; }
 });
 

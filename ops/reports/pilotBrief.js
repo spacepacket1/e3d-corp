@@ -17,6 +17,7 @@ import { suggestProduct, DEFAULT_PRODUCTS } from '../../lib/pilot/products.js';
 import { summarizeBookings, bookingLine, externalCount } from '../../lib/pilot/bookings.js';
 import { collectCandidates, recentCandidates, REACH_LABEL } from '../../lib/research/pilotCandidates.js';
 import { collectEvents, eventTime } from '../../lib/research/pilotEvents.js';
+import { replyIntentUrl } from '../../lib/pilot/replyLink.js';
 import { buildWildcardEvidence, runWildcardSection } from '../../lib/pilot/wildcard.js';
 
 const RECIPIENT_ENV_VAR = 'FUTCO_PILOT_BRIEF_TO_EMAIL';
@@ -52,7 +53,7 @@ export function collectBrief({ dataDir, now = new Date(), config = null }) {
     const p = e.payload ?? {};
     if (!p.tweetUrl || seen.has(p.tweetId)) continue;
     seen.add(p.tweetId);
-    leads.push({ url: p.tweetUrl, post: p.postText, topic: p.matchedTopic, why: p.finding?.text, reply: p.draftReply });
+    leads.push({ url: p.tweetUrl, replyLink: replyIntentUrl({ tweetId: p.tweetId, tweetUrl: p.tweetUrl, text: p.draftReply }), post: p.postText, topic: p.matchedTopic, why: p.finding?.text, reply: p.draftReply });
   }
 
   const pb = config?.pilotBrief ?? {};
@@ -123,21 +124,23 @@ export function renderText(c, dateLabel) {
   out.push('PILOT NUMBERS', ...numbersLines(c).map((l) => `- ${l}`), '');
   if (c.brief) {
     out.push('MARKET AND COMPETITOR NEWS', clip(c.brief.summary, 900));
-    for (const comp of (c.brief.competitors ?? []).slice(0, 4)) out.push(`- ${comp.name}: ${clip(comp.what, 220)}${comp.url ? ` ${comp.url}` : ''}`);
+    const commercial = (c.brief.competitors ?? []).slice(0, 5), oss = (c.brief.openSource ?? []).slice(0, 3);
+    if (commercial.length) { out.push('Commercial products:'); for (const comp of commercial) out.push(`- ${comp.name}: ${clip(comp.what, 220)}${comp.url ? ` ${comp.url}` : ''}`); }
+    if (oss.length) { out.push('Open-source projects (people install and run these themselves; not our buyers):'); for (const comp of oss) out.push(`- ${comp.name}: ${clip(comp.what, 160)}${comp.url ? ` ${comp.url}` : ''}`); }
     if ((c.brief.implications ?? []).length) { out.push('What it means for Pilot:'); for (const i of [].concat(c.brief.implications).slice(0, 3)) out.push(`- ${clip(typeof i === 'string' ? i : JSON.stringify(i), 260)}`); }
     out.push('');
   }
   const L = c.listening ?? {};
   if (Object.keys(L).length) {
-    out.push('WHO ELSE IS BUILDING THIS, AND WHAT PEOPLE ARE SAYING');
+    out.push('WHAT PEOPLE ARE SAYING, AND NEW OPEN-SOURCE PROJECTS (self-install; not our buyers)');
     for (const it of L.hackernews ?? []) out.push(`- Hacker News: ${it.title} (${it.score} pts, ${it.comments} comments) ${it.url}`);
-    for (const it of L.github ?? []) out.push(`- GitHub: ${it.title}, ${it.score} stars${it.description ? ` - ${it.description}` : ''} ${it.url}`);
+    for (const it of L.github ?? []) out.push(`- Open source (GitHub): ${it.title}, ${it.score} stars${it.description ? ` - ${it.description}` : ''} ${it.url}`);
     for (const it of L.youtube ?? []) out.push(`- YouTube: ${it.title} (${it.channel}) ${it.url}`);
     out.push('');
   }
   if (c.leadTotal) {
     out.push(`POSTS WORTH A REPLY (${Math.min(c.leadTotal, MAX_LEADS)} of ${c.leadTotal})`);
-    c.leads.slice(0, MAX_LEADS).forEach((l, i) => out.push(`${i + 1}. ${l.url}`, `   Post: ${clip(l.post, 240)}`, `   Why it fits: ${clip(l.topic, 120)}`, `   Draft reply: ${clip(l.reply, 400)}`, ''));
+    c.leads.slice(0, MAX_LEADS).forEach((l, i) => out.push(`${i + 1}. ${l.url}`, `   Post: ${clip(l.post, 240)}`, `   Why it fits: ${clip(l.topic, 120)}`, `   Draft reply: ${clip(l.reply, 400)}`, ...(l.replyLink ? [`   Reply in one click (opens X with the draft filled in; you press Post): ${l.replyLink}`] : []), ''));
   }
   if (c.candidates?.length) {
     out.push('PEOPLE TO INVITE TO TRY ONE OF OUR TOOLS (not sales leads: ask them to try it and, if they like it, post about it)');
@@ -189,25 +192,29 @@ export function renderHtml(c, dateLabel) {
   parts.push(`<h2 style="${H2}">Pilot numbers</h2>`, ul(numbersLines(c).map(esc)));
   if (c.brief) {
     parts.push(`<h2 style="${H2}">Market and competitor news</h2>`, `<p style="${P}">${esc(clip(c.brief.summary, 900))}</p>`);
-    const comps = (c.brief.competitors ?? []).slice(0, 4).map((x) => `<b>${esc(x.name)}</b>: ${esc(clip(x.what, 220))}${x.url ? ` <a href="${esc(x.url)}" style="color:#2952cc;">source</a>` : ''}`);
-    if (comps.length) parts.push(ul(comps));
+    const row = (x, n) => `<b>${esc(x.name)}</b>: ${esc(clip(x.what, n))}${x.url ? ` <a href="${esc(x.url)}" style="color:#2952cc;">source</a>` : ''}`;
+    const comps = (c.brief.competitors ?? []).slice(0, 5).map((x) => row(x, 220));
+    if (comps.length) parts.push(`<p style="${P}"><b>Commercial products</b></p>`, ul(comps));
+    const oss = (c.brief.openSource ?? []).slice(0, 3).map((x) => row(x, 160));
+    if (oss.length) parts.push(`<p style="${P}"><b>Open-source projects</b> <span style="color:#666;font-size:13px;">(people install and run these themselves; not our buyers)</span></p>`, ul(oss));
     const imps = [].concat(c.brief.implications ?? []).slice(0, 3).map((i) => esc(clip(typeof i === 'string' ? i : JSON.stringify(i), 260)));
     if (imps.length) parts.push(`<p style="${P}"><b>What it means for Pilot</b></p>`, ul(imps));
   }
   const L = c.listening ?? {};
   const rows = [
     ...(L.hackernews ?? []).map((it) => `<b>Hacker News</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a> (${it.score} pts, ${it.comments} comments)`),
-    ...(L.github ?? []).map((it) => `<b>GitHub</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a>, ${it.score} stars${it.description ? ` &mdash; ${esc(it.description)}` : ''}`),
+    ...(L.github ?? []).map((it) => `<b>Open source (GitHub)</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a>, ${it.score} stars${it.description ? ` &mdash; ${esc(it.description)}` : ''}`),
     ...(L.youtube ?? []).map((it) => `<b>YouTube</b> &middot; <a href="${esc(it.url)}" style="color:#2952cc;">${esc(it.title)}</a> (${esc(it.channel)})`)
   ];
-  if (rows.length) parts.push(`<h2 style="${H2}">Who else is building this, and what people are saying</h2>`, ul(rows));
+  if (rows.length) parts.push(`<h2 style="${H2}">What people are saying, and new open-source projects</h2>`, ul(rows));
   if (c.leadTotal) {
     parts.push(`<h2 style="${H2}">Posts worth a reply (${Math.min(c.leadTotal, MAX_LEADS)} of ${c.leadTotal})</h2>`);
     for (const l of c.leads.slice(0, MAX_LEADS)) {
       parts.push(`<div style="border:1px solid #e0e0e4;border-radius:6px;padding:10px 12px;margin:0 0 10px;">` +
         `<p style="${P}"><a href="${esc(l.url)}" style="color:#2952cc;">${esc(clip(l.post, 240))}</a></p>` +
         `<p style="${P}color:#666;font-size:13px;">Why it fits: ${esc(clip(l.topic, 120))}</p>` +
-        `<p style="${P}background:#f4f4f6;padding:8px;border-radius:4px;"><b>Draft reply:</b> ${esc(clip(l.reply, 400))}</p></div>`);
+        `<p style="${P}background:#f4f4f6;padding:8px;border-radius:4px;"><b>Draft reply:</b> ${esc(clip(l.reply, 400))}</p>` +
+        (l.replyLink ? `<p style="${P}"><a href="${esc(l.replyLink)}" style="color:#2952cc;font-weight:600;">Reply in one click</a> <span style="color:#666;font-size:13px;">opens X with the draft filled in; you press Post</span></p>` : '') + `</div>`);
     }
   }
   if (c.candidates?.length) {
