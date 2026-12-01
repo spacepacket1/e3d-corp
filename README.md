@@ -335,6 +335,10 @@ The [live HTML version](docs/futco-growth-loop.html) is interactive and theme-aw
 
 Phase 11 as originally specified — CRM, ledger, and a bookkeeper role — remains unbuilt; the additional work above addressed more pressing needs first. Model fine-tuning, multi-model negotiation for high-authority decisions, and any mechanism for adding roles are all gated on evidence from the evaluation layer that they would improve real outcomes. None of them ship early merely because they're possible.
 
+## Customer acquisition (CORP-GROWTH, disabled by default)
+
+An evidence-driven, human-gated acquisition workflow built on the same primitives (events, proposals, authority levels): a USD spend ledger with hard caps and a kill switch, a protected contact store with instance-wide suppression, deterministic fit scoring, strict-schema drafting and independent-review skills, a digest-bound level-4 send action, a signed feedback webhook, attribution and an operator dashboard. Nothing runs unless the private instance config enables it, and nothing is sent or spent without explicit human approval. Start with `e3d-corp growth dry-run` (synthetic, $0, no instance needed). Design, threat model and per-ticket docs: [docs/growth/](docs/growth/); what must be true before any live use: [docs/growth/LIVE-PILOT-GATE.md](docs/growth/LIVE-PILOT-GATE.md).
+
 ## License
 
 [MIT](LICENSE) © 2026 FutCo LLC. Part of the [FutCo](https://futco.ai/projects) open-source ecosystem.

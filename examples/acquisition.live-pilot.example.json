@@ -1,0 +1,40 @@
+{
+  "_comment": "SANITIZED TEMPLATE for the live pilot. Copy into your PRIVATE, gitignored instance config only. Every value below is a placeholder; real ICP, addresses, domains and secrets never go in this repo. Nothing here is active: enabled flags are false and aupVerified is false.",
+  "acquisition": {
+    "enabled": false,
+    "transport": { "provider": "ses", "aupVerified": false },
+    "feedback": { "secretEnvVar": "EXAMPLECO_GROWTH_FEEDBACK_SECRET" },
+    "campaigns": [
+      {
+        "campaignId": "example-pilot-1",
+        "productId": "example-product",
+        "enabled": false,
+        "mode": "live",
+        "policyVersion": 1,
+        "currency": "USD",
+        "icp": { "description": "placeholder", "scoring": { "threshold": 60 } },
+        "allowedSources": ["operator-csv"],
+        "allowedJurisdictions": ["US"],
+        "lifetimeBudgetMicrousd": 50000000,
+        "dailySendLimit": 10,
+        "totalSendLimit": 50,
+        "maxContacts": 50,
+        "allowedProviders": [
+          { "providerId": "drafter-model", "accountId": "acct-drafter", "billing": "per-call-max", "accountCapMicrousd": 10000000, "maxCallMicrousd": 50000 },
+          { "providerId": "reviewer-model", "accountId": "acct-reviewer", "billing": "per-call-max", "accountCapMicrousd": 10000000, "maxCallMicrousd": 50000 },
+          { "providerId": "transport:ses", "accountId": "acct-ses", "billing": "per-call-max", "accountCapMicrousd": 5000000, "maxCallMicrousd": 1000 }
+        ],
+        "stopThresholds": { "hardBounces": 2, "complaints": 1, "unsubscribeFailures": 1, "authFailures": 1 },
+        "messaging": {
+          "senderName": "Your Name, Your Company",
+          "ctaBaseUrl": "https://product.example/start",
+          "productPitch": "one-sentence truthful description",
+          "postalAddress": "Your real postal address",
+          "optOutText": "To stop hearing from us, reply \"unsubscribe\".",
+          "fromEmail": "outreach@your-dedicated-domain.example",
+          "replyTo": "replies@your-dedicated-domain.example"
+        }
+      }
+    ]
+  }
+}
