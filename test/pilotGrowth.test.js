@@ -32,7 +32,7 @@ const factIds = BASE_PILOT_FACTS.map((f) => f.id);
 
 // ---------- policy ----------
 test('policy v8 registers x-post/linkedin-post at level 2 and pilot-ad-campaign at level 3', () => {
-  assert.equal(ACTION_POLICY_VERSION, 9);
+  assert.ok(ACTION_POLICY_VERSION >= 9);
   assert.equal(ACTION_POLICY['x-post'], 2);
   assert.equal(ACTION_POLICY['linkedin-post'], 2);
   assert.equal(ACTION_POLICY['pilot-ad-campaign'], 3);

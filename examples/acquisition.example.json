@@ -1,0 +1,27 @@
+{
+  "_comment": "Sanitized example of the optional `acquisition` block for an instance config. Disabled by default. Real ICP, thresholds and provider accounts belong ONLY in the private, gitignored instance config.",
+  "acquisition": {
+    "enabled": false,
+    "campaigns": [
+      {
+        "campaignId": "example-campaign",
+        "productId": "example-product",
+        "enabled": false,
+        "mode": "dry-run",
+        "policyVersion": 1,
+        "currency": "USD",
+        "icp": { "description": "placeholder - private instance data" },
+        "allowedSources": ["operator-csv"],
+        "allowedJurisdictions": ["US"],
+        "lifetimeBudgetMicrousd": 0,
+        "dailySendLimit": 0,
+        "totalSendLimit": 0,
+        "maxContacts": 0,
+        "allowedProviders": [
+          { "providerId": "mock-provider", "accountId": "mock-account", "billing": "free" }
+        ],
+        "stopThresholds": { "hardBounces": 2, "complaints": 1, "unsubscribeFailures": 1, "authFailures": 1 }
+      }
+    ]
+  }
+}
