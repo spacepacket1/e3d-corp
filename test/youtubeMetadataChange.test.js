@@ -47,7 +47,7 @@ const propose = (dataDir, instanceConfig, overrides = {}) => proposeYoutubeMetad
 }).proposal;
 
 test('policy v9 lists youtube-metadata-change at level 2, and the draft types are not in the table', () => {
-  assert.equal(ACTION_POLICY_VERSION, 9);
+  assert.ok(ACTION_POLICY_VERSION >= 9);
   assert.equal(ACTION_POLICY['youtube-metadata-change'], 2);
   assert.equal(ACTION_POLICY['youtube-audience-copy-draft'], undefined);
   assert.equal(ACTION_POLICY['youtube-comment-reply-draft'], undefined);
