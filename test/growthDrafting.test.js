@@ -6,7 +6,6 @@ import { queryEvents, readAllEventRecords, verifyEventChain } from '../lib/event
 import { listProposals, getProposal } from '../lib/proposals/store.js';
 import { decideProposal, confirmAndExecute } from '../lib/decisions/decide.js';
 import { ACTION_POLICY, AUTHORITY_LEVELS } from '../lib/authority/policy.js';
-import { listRegisteredActionTypes } from '../lib/actions/registry.js';
 import { createDraftProposal, assertSendableDraft, attributionToken } from '../lib/growth/drafting.js';
 import { loadDraft } from '../lib/growth/draftStore.js';
 import { suppressEmail } from '../lib/growth/suppression.js';
@@ -54,12 +53,12 @@ test('the proposal and the chain carry no address, name or body; the exact messa
   assert.throws(() => createProposal(s.dataDir, { type: 'growth-campaign-send', payload: { ...r.proposal.payload, to: 'x@y.example' }, proposedBy: { role: 'r', provider: 'p', model: 'm' }, correlationId: 'c' }), /unsupported field/);
 });
 
-test('approval alone can never send: no executor is registered; confirmation fails; nothing is sent', async () => {
-  const s = pursuedProspect(); const r = await go(s, models(s));
-  assert.equal(listRegisteredActionTypes().includes('growth-campaign-send'), false);
+test('approval alone can never send: level 4 needs a separate confirmation, and with no transport configured even that sends nothing', async () => {
+  const s = pursuedProspect({ transport: null }); const r = await go(s, models(s));
   const decided = await decideProposal(s.dataDir, r.proposal.id, 'approved', 'looks right', 'chris', 'cli', s.cfg);
   assert.equal(decided.executed, false);
-  await assert.rejects(confirmAndExecute(s.dataDir, r.proposal.id, 'chris', 'cli', s.cfg), /No action executor registered/);
+  await assert.rejects(confirmAndExecute(s.dataDir, r.proposal.id, 'chris', 'cli', s.cfg), /no acquisition\.transport configured/);
+  assert.equal(queryEvents(s.dataDir, { type: 'growth.send.intent' }).length, 0);
   assert.equal(queryEvents(s.dataDir, { type: 'outreach.sent' }).length, 0);
 });
 
