@@ -11,6 +11,7 @@ import { NOW, USD, tmpDir, policy, config } from './growthFixtures.js';
 
 export const messaging = {
   senderName: 'Example Sender, Example Co', ctaBaseUrl: 'https://product.example/start', productPitch: 'independent AI review of agent-written code',
+  fromEmail: 'outreach@sender.example', replyTo: 'replies@sender.example',
   postalAddress: '1 Example Street, Example City, EX 00000, US', optOutText: 'To stop hearing from us, reply "unsubscribe".'
 };
 
@@ -20,6 +21,7 @@ export function campaignPolicy(overrides = {}) {
     allowedProviders: [
       { providerId: 'drafter-model', accountId: 'acct-d', billing: 'free' },
       { providerId: 'reviewer-model', accountId: 'acct-r', billing: 'free' },
+      { providerId: 'transport:mock', accountId: 'acct-t', billing: 'free' },
       { providerId: 'paid-model', accountId: 'acct-p', billing: 'per-call-max', accountCapMicrousd: 5 * USD, maxCallMicrousd: USD / 2 }
     ],
     ...overrides
@@ -32,12 +34,17 @@ export function activate(dataDir, p) {
 
 export const FULL_FACTS = { documentedAiCodingUse: 'documented', multiModelUse: 'documented', agenticSoftware: 'documented', teamFit: 12, reviewNeed: 'documented', expansionSignal: 'documented' };
 
-export function pursuedProspect({ policyOverrides = {}, injection = null } = {}) {
+export function pursuedProspect({ policyOverrides = {}, injection = null, transport = { provider: 'mock' } } = {}) {
   const dataDir = tmpDir();
   const p = campaignPolicy(policyOverrides);
   const cfg = config([p]);
+  if (transport) cfg.acquisition.transport = transport;
   activate(dataDir, p);
-  const csv = `company,domain,email,name,title,source_url,jurisdiction,verification_status,verified_at,permitted\nAcme Co,acme.example,cto@acme.example,Pat Example,CTO,https://acme.example/blog,US,valid,${NOW.toISOString()},yes`;
+  return { dataDir, cfg, policy: p, ...addPursued({ dataDir, cfg, domain: 'acme.example', injection }) };
+}
+
+export function addPursued({ dataDir, cfg, domain, injection = null }) {
+  const csv = `company,domain,email,name,title,source_url,jurisdiction,verification_status,verified_at,permitted\nCo ${domain},${domain},cto@${domain},Pat Example,CTO,https://${domain}/blog,US,valid,${NOW.toISOString()},yes`;
   const [r] = ingestCandidates(dataDir, cfg, 'camp-a', candidatesFromCsv(csv, { importedAt: NOW }).candidates, { now: NOW });
   const eid = evidenceIdOf(getContact(dataDir, r.contactRef).evidence[0]);
   const facts = Object.entries(FULL_FACTS).map(([dimension, v]) => (dimension === 'teamFit'
@@ -45,7 +52,7 @@ export function pursuedProspect({ policyOverrides = {}, injection = null } = {})
     : { dimension, level: v, evidenceId: eid, excerpt: injection ?? `our blog describes ${dimension}` }));
   applyFitFacts(dataDir, cfg, 'camp-a', r.contactRef, facts, { now: NOW });
   decideProspect(dataDir, cfg, 'camp-a', r.contactRef, 'pursue', 'fits ICP', 'chris');
-  return { dataDir, cfg, policy: p, contactRef: r.contactRef, evidenceId: eid };
+  return { contactRef: r.contactRef, evidenceId: eid };
 }
 
 // A scripted model: `respond(systemPrompt, userPrompt)` returns the text. Records calls (so tests can assert on prompts).
