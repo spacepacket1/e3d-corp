@@ -336,3 +336,42 @@ test('discovery: a plain re-run never re-searches a no-contact domain, but a del
   assert.equal(hits, 2);
   assert.equal(foldSpend(readAllEventRecords(dataDir), { campaignId: 'camp-a' }).reservations.length, 2, 'both attempts are ledgered');
 });
+
+// ---------------- research evidence ----------------
+import { attachResearchEvidence } from '../lib/growth/evidenceAttach.js';
+import { queryEvents } from '../lib/events/store.js';
+import { getContact } from '../lib/growth/contactStore.js';
+import { applyFitFacts } from '../lib/growth/qualification.js';
+
+async function oneContact() {
+  const { dataDir, cfg } = setup();
+  const h = hunter(fakeFetch(discoveryHandler()), { outreachPermitted: true });
+  const r = await discoverContacts({ dataDir, instanceConfig: cfg, campaignId: 'camp-a', finder: h, verifier: h, domains: ['acme.example'], jurisdiction: 'US', now: NOW });
+  return { dataDir, cfg, ref: r.results[0].contactRef };
+}
+
+test('evidence: a page on the contact\'s own domain attaches once, research-only, and facts can cite it', async () => {
+  const { dataDir, cfg, ref } = await oneContact();
+  const a = attachResearchEvidence(dataDir, cfg, 'camp-a', ref, { sourceUrl: 'https://acme.example/', now: NOW });
+  const b = attachResearchEvidence(dataDir, cfg, 'camp-a', ref, { sourceUrl: 'https://acme.example/', now: NOW });
+  assert.equal(a.added, true); assert.equal(b.added, false); assert.equal(a.evidenceId, b.evidenceId);
+  const item = getContact(dataDir, ref).evidence.find((e) => e.providerId === 'operator-research');
+  assert.equal(item.permittedUse, 'market-research-only');
+  const r = applyFitFacts(dataDir, cfg, 'camp-a', ref, [{ dimension: 'agenticSoftware', level: 'documented', evidenceId: a.evidenceId, excerpt: 'an agent opens a pull request' }], { now: NOW });
+  assert.equal(r.breakdown.find((x) => x.dimension === 'agenticSoftware').evidenceId, a.evidenceId);
+  const ev = queryEvents(dataDir, { type: 'growth.evidence.added' });
+  assert.equal(ev.length, 1);
+  assert.ok(!JSON.stringify(ev[0].payload).includes('pull request'), 'the chain never carries excerpts');
+});
+
+test('evidence: refuses off-domain, non-https, credentialed and unknown-contact pages', async () => {
+  const { dataDir, cfg, ref } = await oneContact();
+  const go = (u) => attachResearchEvidence(dataDir, cfg, 'camp-a', ref, { sourceUrl: u, now: NOW });
+  assert.throws(() => go('https://evil.example/acme.example'), /own company domain/);
+  assert.throws(() => go('https://notacme.example/'), /own company domain/);
+  assert.throws(() => go('http://acme.example/'), /https/);
+  assert.throws(() => go('https://user:pw@acme.example/'), /https/);
+  assert.throws(() => go('not a url'), /valid URL/);
+  assert.doesNotThrow(() => go('https://docs.acme.example/about'));
+  assert.throws(() => attachResearchEvidence(dataDir, cfg, 'camp-a', 'ct_000000000000000000000000', { sourceUrl: 'https://acme.example/' }), /No contact payload/);
+});
