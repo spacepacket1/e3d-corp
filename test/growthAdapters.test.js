@@ -63,6 +63,18 @@ test('hunter: never uses an inferred (pattern-guessed) address; picks the highes
   assert.equal(none.value, null);
 });
 
+test('hunter: no seniority filter by default; founders rank above higher-confidence non-role addresses', async () => {
+  const f = fakeFetch(() => hunterEmails(
+    person({ value: 'ops@acme.example', position: 'Office Manager', confidence: 99, decision_maker: false }),
+    person({ value: 'founder@acme.example', position: 'Co-founder', confidence: 70, decision_maker: false }),
+    person({ value: 'dev@acme.example', position: 'Software Engineer', confidence: 95, decision_maker: false })));
+  const r = await hunter(f).findContact({ companyDomain: 'acme.example' });
+  assert.equal(new URL(f.calls[0].url).searchParams.has('seniority'), false, 'untagged founders at tiny companies must not be filtered out');
+  assert.equal(r.value.email, 'founder@acme.example');
+  await hunter(f).findContact({ companyDomain: 'acme.example', seniority: 'executive' });
+  assert.equal(new URL(f.calls[1].url).searchParams.get('seniority'), 'executive', 'an explicit seniority is still honoured');
+});
+
 test('hunter: evidence is research-only unless the operator attested outreach use; jurisdiction is never inferred', async () => {
   const f = fakeFetch(() => hunterEmails(person()));
   const a = await hunter(f).findContact({ companyDomain: 'acme.example' });
@@ -307,4 +319,20 @@ test('discovery: an inactive (unapproved) campaign cannot spend or call the prov
   const r = await runProviderOperation({ dataDir, instanceConfig: config([p]), provider: h, campaignId: 'camp-a', operation: 'findContact', args: { companyDomain: 'acme.example' }, intentRef: 'x', now: NOW });
   assert.equal(r.ok, false);
   assert.equal(f.calls.length, 0);
+});
+
+test('discovery: a plain re-run never re-searches a no-contact domain, but a deliberate --attempt does (and is accounted)', async () => {
+  const { dataDir, cfg } = setup();
+  let hits = 0;
+  const f = fakeFetch((u) => { hits += 1; return { body: { data: { domain: u.searchParams.get('domain'), emails: [] } } }; });
+  const h = hunter(f, { outreachPermitted: true });
+  const args = { dataDir, instanceConfig: cfg, campaignId: 'camp-a', finder: h, jurisdiction: 'US', now: NOW };
+  await discoverContacts({ ...args, domains: ['acme.example'] });
+  const again = await discoverContacts({ ...args, domains: ['acme.example'] });
+  assert.equal(again.results[0].status, 'already-searched');
+  assert.equal(hits, 1, 'a plain re-run must not call the provider again');
+  const retry = await discoverContacts({ ...args, domains: ['acme.example'], attempt: 2 });
+  assert.equal(retry.results[0].status, 'no-contact');
+  assert.equal(hits, 2);
+  assert.equal(foldSpend(readAllEventRecords(dataDir), { campaignId: 'camp-a' }).reservations.length, 2, 'both attempts are ledgered');
 });
