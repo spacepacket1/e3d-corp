@@ -23,9 +23,18 @@ Disabled by default. Existing instances are unchanged (no `acquisition` block �
 | Existing instances unchanged | example config + config with no block validate; full suite still green |
 | Authority | approval does not activate; confirm required; executor refuses unapproved/unconfirmed; digest drift refuses |
 
-Baseline 512 → 549 tests, all passing. Three older tests asserted `ACTION_POLICY_VERSION === 9`; relaxed to `>= 9` because the version legitimately advanced to 10.
+Baseline 512 → 552 tests, all passing. Three older tests asserted `ACTION_POLICY_VERSION === 9`; relaxed to `>= 9` because the version legitimately advanced to 10.
+
+## Independent review (E3D Pilot, quick debate, 4 vendors, majority / proceed-with-caution, 286 credits)
+Findings and what was done:
+- **Stale-lock theft needs fencing** (Gemini/xAI: unsafe; OpenAI/Anthropic: acceptable only with fencing) → implemented: lockfile carries an owner token, `assertLockHeld` runs before every append, and release only deletes a lock it still owns (previously a resumed stalled holder would delete the *new* holder's lock). Test: `lockFencing.test.js`. Applies to the whole event store (small shared-primitive change; full suite green). The 30 s stale threshold itself is unchanged; a measured fold+append time on the real log is still worth recording before live use.
+- **Careless "no charge"/resolve** → `release`/`resolve` now require cited `--evidence` (≥ 8 chars), stored in the event.
+- **Retry loops minting new keys** → `deriveIdempotencyKey(campaign, operation, intentRef)`; callers must derive keys from the intent.
+- **Direct provider calls outside the ledger / unverified prepaid caps / overrun detected only after settle / log rewrite** → not code-fixable here; documented below. Dissent recorded: xAI wanted theft disabled outright; not adopted because fencing now prevents the fork it feared, but a human should weigh that.
 
 ## Known limitations (honest)
+- **Bypass:** any code holding a provider key can charge without the ledger. Mitigation is operational: provider keys live only in the adapter process; adapters must reserve first (Phase 2 will enforce this in the provider interface and test it).
+- **Overrun is detected after the fact** (settle > reserve records truth and pauses); only provider-side caps prevent it, hence the "no activation without a declared cap" rule.
 - **Provider-side caps are operator attestations.** The ledger enforces `accountCapMicrousd`/`maxCallMicrousd` from config; it cannot verify the provider actually has that prepaid limit. A real adapter must not be enabled until the owner confirms it (Phase 2).
 - **Same-host only.** The lock is a local lockfile; stale locks are stolen after 30 s. Critical sections do only fold+append (no network I/O). Multi-host is unsupported.
 - **Append cost is O(events).** Each reservation re-reads the log (existing store design); fine at pilot scale (≤ a few hundred ledger events).

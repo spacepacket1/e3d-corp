@@ -4,7 +4,7 @@ import test from 'node:test';
 import { appendEvent, verifyEventChain, readAllEventRecords, withEventsLockAsync } from '../lib/events/store.js';
 import {
   reserveSpend, reserveSpendWithinLock, settleSpend, releaseReservation, resolveUnknownSpend, pauseCampaign, resumeCampaign,
-  getCampaignLedger, checkCampaignActive, CAMPAIGN_EVENT
+  getCampaignLedger, checkCampaignActive, deriveIdempotencyKey, CAMPAIGN_EVENT
 } from '../lib/growth/ledger.js';
 import { campaignPolicyDigest } from '../lib/growth/campaignPolicy.js';
 import { NOW, USD, tmpDir, policy, config, req, quote } from './helpers/growthFixtures.js';
@@ -82,8 +82,8 @@ test('unknown billing keeps the worst case reserved until a human resolves it', 
   let l = getCampaignLedger(dataDir, cfg, 'camp-a');
   assert.equal(l.unknownCharges, 1);
   assert.equal(l.reservedMicrousd, USD);
-  assert.throws(() => releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: false, confirmedBy: 'h', reason: 'x' }), /confirmedNoCharge/);
-  await resolveUnknownSpend(dataDir, { reservationId: a.reservationId, actualMicrousd: 250_000, resolvedBy: 'h', reason: 'provider invoice' });
+  assert.throws(() => releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: false, confirmedBy: 'h', reason: 'x', evidence: 'invoice INV-0001' }), /confirmedNoCharge/);
+  await resolveUnknownSpend(dataDir, { reservationId: a.reservationId, actualMicrousd: 250_000, resolvedBy: 'h', reason: 'provider invoice', evidence: 'invoice INV-0002' });
   l = getCampaignLedger(dataDir, cfg, 'camp-a');
   assert.deepEqual([l.unknownCharges, l.reservedMicrousd, l.committedMicrousd], [0, 0, 250_000]);
 });
@@ -93,8 +93,8 @@ test('only a human-confirmed no-charge releases a reservation', async () => {
   const { dataDir, cfg } = setup(p);
   const a = await reserve(dataDir, cfg, { maxMicrousd: USD });
   assert.equal((await reserve(dataDir, cfg, { maxMicrousd: 1 })).granted, false);
-  assert.throws(() => releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: 'yes', confirmedBy: 'h', reason: 'r' }), /confirmedNoCharge/);
-  await releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: true, confirmedBy: 'h', reason: 'provider confirms none' });
+  assert.throws(() => releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: 'yes', confirmedBy: 'h', reason: 'r', evidence: 'invoice INV-0001' }), /confirmedNoCharge/);
+  await releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: true, confirmedBy: 'h', reason: 'provider confirms none', evidence: 'invoice INV-0001' });
   assert.equal((await reserve(dataDir, cfg, { maxMicrousd: USD })).granted, true);
 });
 
@@ -225,4 +225,24 @@ test('ledger events live in the hash chain and carry no contact data', async () 
   assert.equal(verifyEventChain(dataDir).valid, true);
   const text = JSON.stringify(readAllEventRecords(dataDir).filter((e) => e.type.startsWith('campaign.spend')));
   assert.doesNotMatch(text, /@/);
+});
+
+test('release and resolve require cited evidence', async () => {
+  const { dataDir, cfg } = setup();
+  const a = await reserve(dataDir, cfg, {});
+  assert.throws(() => releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: true, confirmedBy: 'h', reason: 'r' }), /evidence/);
+  assert.throws(() => releaseReservation(dataDir, { reservationId: a.reservationId, confirmedNoCharge: true, confirmedBy: 'h', reason: 'r', evidence: 'ok' }), /evidence/);
+  await settleSpend(dataDir, { reservationId: a.reservationId, actualMicrousd: undefined });
+  assert.throws(() => resolveUnknownSpend(dataDir, { reservationId: a.reservationId, actualMicrousd: 1, resolvedBy: 'h', reason: 'r' }), /evidence/);
+});
+
+test('derived idempotency keys are stable per intent, so a retry loop cannot re-reserve', async () => {
+  const { dataDir, cfg } = setup();
+  const key = () => deriveIdempotencyKey('camp-a', 'find-contact', 'company:example.com');
+  assert.equal(key(), key());
+  assert.notEqual(key(), deriveIdempotencyKey('camp-a', 'find-contact', 'company:other.com'));
+  const ids = new Set();
+  for (let i = 0; i < 5; i += 1) ids.add((await reserve(dataDir, cfg, { idempotencyKey: key() })).reservationId);
+  assert.equal(ids.size, 1);
+  assert.equal(getCampaignLedger(dataDir, cfg, 'camp-a').reservedMicrousd, USD);
 });
