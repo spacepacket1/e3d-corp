@@ -474,6 +474,43 @@ test('provider and model attribution come from the configured first provider, no
   }
 });
 
+test('runRiskAssess refuses a request that does not match the stored event', async () => {
+  const dataDir = makeTempDataDir();
+
+  try {
+    const stored = appendRequestEvent(dataDir);
+    const altered = [
+      { ...stored, payload: { ...stored.payload, amount: 999999 } },
+      { ...stored, payload: { ...stored.payload, vendorId: 'vendor-other' } },
+      { ...stored, correlationId: 'corr-other' },
+      { ...stored, id: 'never-stored' }
+    ];
+    let calls = 0;
+
+    for (const requestEvent of altered) {
+      await assert.rejects(
+        runRiskAssess({
+          instanceConfig: baseInstanceConfig(),
+          dataDir,
+          requestEvent,
+          llmClient: async () => {
+            calls += 1;
+            return llmResponse(
+              JSON.stringify({ verdict: 'CHECK', reasoning: 'r', riskFactors: [], evidenceEventIds: [] })
+            );
+          }
+        }),
+        /stored event/
+      );
+    }
+
+    assert.equal(calls, 0);
+    assert.equal(queryEvents(dataDir, { type: 'proposal.created' }).length, 0);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('missing roles.risk.assess config throws before any provider call', async () => {
   const dataDir = makeTempDataDir();
 
